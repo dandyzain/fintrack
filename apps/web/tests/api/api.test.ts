@@ -199,8 +199,10 @@ describe("finance flows", () => {
 
   it("dashboard analytics include insights in every storage mode", async () => {
     const cookie = await demo();
+    // Use last month: demo expenses start on day 3, so the current month can still be empty on days 1-2.
     const now = new Date();
-    const res = await call("analytics", "GET", { cookie, query: `month=${now.getUTCMonth() + 1}&year=${now.getUTCFullYear()}` });
+    const last = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+    const res = await call("analytics", "GET", { cookie, query: `month=${last.getUTCMonth() + 1}&year=${last.getUTCFullYear()}` });
     expect(res.status).toBe(200);
     expect(res.json.data.metrics).toBeDefined();
     expect(res.json.data.financialHealth).toBeDefined();
