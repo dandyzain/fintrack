@@ -20,17 +20,29 @@ Versi ini mengubah keamanan dan skema database. Lakukan langkah berikut **sebelu
    ```
    Tanpa variabel ini, produksi menolak semua login (sengaja: secret yang tertulis di kode bisa dipakai siapa pun untuk memalsukan sesi). Semua pengguna perlu login ulang satu kali.
 2. **Set `APP_URL`** ke URL publik aplikasi (dipakai di email reset/verifikasi).
-3. **Migrasi database** (hanya jika memakai `DATABASE_URL`). Database lama dibuat dengan `prisma db push`, jadi tandai skema awal sebagai sudah diterapkan, lalu jalankan migrasi baru:
+3. **Database:** set `DATABASE_URL` dan `DIRECT_URL` untuk environment *Production* (lihat [Menyiapkan database Supabase](#menyiapkan-database-supabase)). Migrasi berjalan **otomatis** di setiap build produksi Vercel. Hanya database lama yang dibuat dengan `prisma db push` perlu satu langkah manual: build akan gagal dengan error `P3005`, lalu tandai skema awal sebagai sudah diterapkan dan deploy ulang:
    ```bash
    DATABASE_URL=... DIRECT_URL=... pnpm --filter @fintrack/database exec prisma migrate resolve --applied 0_init
-   DATABASE_URL=... DIRECT_URL=... pnpm db:deploy
    ```
-   Untuk database baru, cukup `pnpm db:deploy`.
 4. **Struk privat:** di Supabase Storage, ubah bucket `receipts` menjadi *private*, lalu set `SUPABASE_SERVICE_ROLE_KEY` (server-only, **jangan** diberi awalan `NEXT_PUBLIC_`). Struk lama tetap tampil karena aplikasi membuat signed URL dari path-nya.
 5. **Pemindai AI:** set `GEMINI_API_KEY`. Model default sekarang `gemini-flash-latest` (model lama `gemini-1.5-flash` sudah dipensiunkan Google). Untuk demo tanpa API key, set `ENABLE_MOCK_AI=true` (sekarang berfungsi juga di produksi karena bersifat opt-in).
 6. **Opsional:** `CRON_SECRET` (cron harian transaksi berulang di `vercel.json`), `RESEND_API_KEY` + `EMAIL_FROM` (email reset & verifikasi), `SENTRY_DSN` (pelaporan error).
 
 Cek setelah deploy: `GET /api/health` harus mengembalikan `{"status":"ok","storage":"database"}`.
+
+### Menyiapkan database Supabase
+
+Tanpa database, aplikasi berjalan di mode memori. Di Vercel, server bisa berganti kapan saja, jadi pengguna ter-logout dan datanya hilang. Untuk produksi, database wajib dipakai.
+
+1. Buat project di [supabase.com](https://supabase.com) (gratis). Simpan password database-nya.
+2. Di dashboard project, klik **Connect** → tab **ORMs** → **Prisma**. Salin dua nilai berikut ke Vercel (Settings → Environment Variables, environment **Production**):
+   - `DATABASE_URL`: *Transaction pooler*, port `6543`, diakhiri `?pgbouncer=true`.
+   - `DIRECT_URL`: *Session pooler*, port `5432`. Jangan pakai *Direct connection* (`db.<id>.supabase.co`) karena hanya IPv6 dan tidak terjangkau dari build Vercel.
+3. Deploy ulang. Build menjalankan `prisma migrate deploy` (`packages/database/scripts/migrate-on-deploy.mjs`) sebelum `next build`:
+   - hanya pada build **produksi** Vercel (preview dan build lokal dilewati, jadi preview tidak pernah mengubah database produksi);
+   - dilewati jika `DATABASE_URL` kosong (mode memori);
+   - jika migrasi gagal, build berhenti dan deployment lama tetap live.
+4. Untuk struk privat di database yang sama: buat bucket Storage `receipts` (*private*), lalu set `NEXT_PUBLIC_SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` (Settings → API Keys).
 
 ### Cara 1: Menghubungkan GitHub ke Vercel (Rekomendasi)
 1. Kunjungi [vercel.com/new](https://vercel.com/new) dan masuk dengan akun GitHub Anda.
@@ -38,8 +50,7 @@ Cek setelah deploy: `GET /api/health` harus mengembalikan `{"status":"ok","stora
 3. Di panel konfigurasi proyek:
    - **Framework Preset**: `Next.js`
    - **Root Directory**: biarkan default (`vercel.json` di root sudah menangani monorepo).
-   - **Build Command**: `pnpm --filter @fintrack/database db:generate && pnpm --filter @fintrack/web build`
-   - **Output Directory**: `apps/web/.next`
+   - **Build Command** dan **Output Directory**: biarkan default, sudah diatur oleh `vercel.json` (termasuk migrasi otomatis).
 4. Masukkan **Environment Variables** (daftar lengkap & penjelasan ada di `.env.example`):
    | Key | Wajib? | Catatan |
    | :--- | :--- | :--- |
@@ -49,13 +60,14 @@ Cek setelah deploy: `GET /api/health` harus mengembalikan `{"status":"ok","stora
    | `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Disarankan | Penyimpanan struk privat |
    | `GEMINI_API_KEY` atau `ENABLE_MOCK_AI=true` | Disarankan | Pemindai struk |
    | `CRON_SECRET`, `RESEND_API_KEY`, `EMAIL_FROM`, `SENTRY_DSN` | Opsional | Cron, email, monitoring |
-5. Klik **Deploy**, lalu jalankan migrasi (`pnpm db:deploy`) ke database produksi.
+5. Klik **Deploy**. Migrasi database berjalan otomatis saat build produksi.
+
+Untuk proyek yang sudah ada (mis. `finance-tracker`), hubungkan lewat **Project Settings → Git** agar setiap merge ke `main` otomatis ter-deploy.
 
 ### Cara 2: Deploy Cepat via Terminal (CLI)
-Jalankan perintah berikut di PowerShell dari direktori `apps/web`:
+Jalankan dari **root repo** (bukan `apps/web`: build membutuhkan folder `packages/` dan `vercel.json` di root):
 ```powershell
-cd apps/web
-npx vercel
+npx vercel --prod
 ```
 Ikuti instruksi login di browser, dan Vercel akan otomatis mendeploy aplikasi Anda.
 

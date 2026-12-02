@@ -11,6 +11,7 @@
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
     "db:deploy": "prisma migrate deploy",
+    "db:deploy:vercel": "node scripts/migrate-on-deploy.mjs",
     "db:seed": "tsx prisma/seed.ts",
     "typecheck": "tsc --noEmit"
   },
